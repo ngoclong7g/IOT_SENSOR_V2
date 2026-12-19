@@ -4,13 +4,16 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 
-/** Five-second RSSI medians, continuous four-reference weights and a timed position EMA. */
+/** Fast-response RSSI medians (2s/5s/10s), proximity-weighted least squares and adaptive 1s EMA. */
 public final class FingerprintEngine {
     public static final String MODEL_ID = "desk_3x1_p1234_v1";
     public static final String METHOD = "Fingerprint WKNN k=4 + EMA";
-    public static final int WINDOW_MS = 5000;
-    public static final int POSITION_UPDATE_MS = 5000;
-    public static final double POSITION_ALPHA = .3;
+    public static final int WINDOW_MS = 2000;
+    public static final int MAX_GAP_MS = 5000;
+    public static final int MAX_WINDOW_MS = 10000;
+    public static final int POSITION_UPDATE_MS = 1000;
+    public static final double POSITION_ALPHA = .35;
+    private static final double NEAR_ZERO_RAW = 0.15;
     // Antenna coordinates in metres. Both the drawing and distances use this survey.
     static final float[][] KIT={{0,0},{3,0},{0,1}};
     static final String ROOM_METHOD="RSSI least squares + EMA";
@@ -34,25 +37,62 @@ public final class FingerprintEngine {
         };
     }
     /**
-     * Trilateration đóng kín từ ba khoảng cách RSSI đo được và baseline giữa các
-     * board (tự tính từ tọa độ). Lời giải đại số là duy nhất và liên tục theo phép
-     * đo, nên nhiễu RSSI nhỏ không thể "lật" điểm ước lượng qua bên kia bản đồ như
-     * tìm kiếm lưới toàn cục. Kết quả được chặn trong bản đồ.
+     * Đổi RSSI sang khoảng cách (m) theo mốc 1 m đã hiệu chuẩn (mặc định -59 dBm, n=2.5).
+     * Khi đưa điện thoại sát anten (raw <= 0.15, tương đương RSSI >= power + 20.6 dB) thì
+     * kéo mượt về đúng 0.00 m thay vì bị chặn sàn 0.15 m, vẫn giữ nguyên 1.00 m tại mốc 1 m.
+     */
+    public static double rssiToDistance(double rssi,double power1m,double cap) {
+        double raw=Math.pow(10.0,(power1m-rssi)/25.0);
+        double d;
+        if (raw<=NEAR_ZERO_RAW) d=0.0;
+        else if (raw<1.0) d=(raw-NEAR_ZERO_RAW)/(1.0-NEAR_ZERO_RAW);
+        else d=raw;
+        return Math.max(0.0,Math.min(cap,d));
+    }
+    private static double weightedCost(float[][] anchors,Double[] d,double x,double y) {
+        double sum=0;
+        for (int i=0;i<3;i++) {
+            double di=d[i];
+            double w=1.0/((di+0.05)*(di+0.05));
+            double e=Math.hypot(x-anchors[i][0],y-anchors[i][1])-di;
+            sum+=w*e*e;
+        }
+        return sum;
+    }
+    /**
+     * Định vị bình phương tối thiểu có trọng số ưu tiên mốc gần trong biên bản đồ
+     * (dùng chung cho cả Bàn 3 × 1 m và Phòng 4 × 4 m). Mốc ở rất gần (d -> 0) có
+     * trọng số lớn để khi đứng sát kit chấm tiến sát 0.00 m thay vì bị kéo lệch bởi
+     * sai số đa đường của các kit ở xa hay bị nhốt trong hộp P1–P4.
      */
     public static double[] locateByDistances(Double[] d,boolean room) {
         float[][] anchors=room?ROOM:KIT;
-        double ax=anchors[0][0],ay=anchors[0][1];
-        double bx=anchors[1][0]-ax,by=anchors[1][1]-ay;   // baseline 0-1 (vector)
-        double cx=anchors[2][0]-ax,cy=anchors[2][1]-ay;   // baseline 0-2 (vector)
-        double b2=bx*bx+by*by,c2=cx*cx+cy*cy;
-        double d0=d[0],d1=d[1],d2=d[2];
-        double u=(d0*d0-d1*d1+b2)/2,v=(d0*d0-d2*d2+c2)/2;
-        double det=bx*cy-by*cx;
         double width=room?ROOM[1][0]:KIT[1][0],height=room?ROOM[2][1]:KIT[2][1];
-        if (Math.abs(det)<1e-9) return new double[]{width/2,height/2}; // mốc thẳng hàng
-        double px=ax+(u*cy-v*by)/det;
-        double py=ay+(v*bx-u*cx)/det;
-        return new double[]{Math.max(0,Math.min(width,px)),Math.max(0,Math.min(height,py))};
+        double step=0.10;
+        double bestX=width/2,bestY=height/2,bestCost=Double.POSITIVE_INFINITY;
+        int nx=(int)Math.round(width/step),ny=(int)Math.round(height/step);
+        for (int ix=0;ix<=nx;ix++) {
+            double x=Math.min(width,ix*step);
+            for (int iy=0;iy<=ny;iy++) {
+                double y=Math.min(height,iy*step);
+                double cost=weightedCost(anchors,d,x,y);
+                if (cost<bestCost) { bestCost=cost;bestX=x;bestY=y; }
+            }
+        }
+        double fine=step;
+        for (int level=0;level<8;level++) {
+            fine/=5.0;
+            double cx=bestX,cy=bestY;
+            for (int ix=-5;ix<=5;ix++) {
+                double x=Math.max(0,Math.min(width,cx+ix*fine));
+                for (int iy=-5;iy<=5;iy++) {
+                    double y=Math.max(0,Math.min(height,cy+iy*fine));
+                    double cost=weightedCost(anchors,d,x,y);
+                    if (cost<bestCost) { bestCost=cost;bestX=x;bestY=y; }
+                }
+            }
+        }
+        return new double[]{bestX,bestY};
     }
     /** RMS của (khoảng cách hình học - khoảng cách đo); lớn = ba đường tròn không giao nhau. */
     static double distanceResidual(double[] p,Double[] d,boolean room) {
@@ -68,8 +108,6 @@ public final class FingerprintEngine {
         {.5,.25,-52,-65,-45}, {2.5,.25,-60.5,-43,-67},
         {.5,.75,-35,-61,-51}, {2.5,.75,-66,-43,-73}
     };
-    private static final double[] ONE_METRE = {-47.5,-70,-53};
-    private static final double[] PATH_LOSS = {4.484602928097939,1.660964047443681,3.6541209043760983};
     public static final class Snapshot {
         public final Double[] rssi = new Double[3];
         public final Double[] distance = new Double[3];
@@ -94,10 +132,10 @@ public final class FingerprintEngine {
         public int nearestByDistance() {
             int best=-1;
             for (int i=0;i<3;i++)
-                if (distance[i]!=null && distance[i]>0 && (best<0 || distance[i]<distance[best])) best=i;
+                if (distance[i]!=null && distance[i]>=0 && (best<0 || distance[i]<distance[best])) best=i;
             return best;
         }
-        public String reason = "Chờ đủ 3 kit, mỗi kit ít nhất 3 mẫu trong 5–10 giây";
+        public String reason = "Chờ đủ 3 kit, mỗi kit ít nhất 3 mẫu trong 2–10 giây";
         public String zone() { if(room) return x<2?"Nửa trái phòng":"Nửa phải phòng"; return x < 1.5 ? "Nửa trái bàn" : "Nửa phải bàn"; }
     }
     private static final class Sample {
@@ -124,7 +162,7 @@ public final class FingerprintEngine {
         int i=frame.anchorId-1;
         if (latest[i]!=null && time<lastMs[i]) return;
         ArrayDeque<Sample> list=samples.get(i);
-        if (!list.isEmpty() && time-lastMs[i]>WINDOW_MS) {
+        if (!list.isEmpty() && time-lastMs[i]>MAX_GAP_MS) {
             list.clear();
             clearPosition();
         }
@@ -140,24 +178,29 @@ public final class FingerprintEngine {
     private Snapshot snapshot(long now,boolean updatePosition) {
         Snapshot out=new Snapshot();out.room=room;
         boolean ready=true;
-        // Expand all three medians together only when a fresh beacon is sparse.
+        // Expand all three medians together only when a fresh beacon is sparse (2s -> 5s -> 10s).
         for (ArrayDeque<Sample> list:samples) {
-            if (list.isEmpty() || now-list.peekLast().time>WINDOW_MS) {
+            while (!list.isEmpty() && (now-list.peekFirst().time>MAX_WINDOW_MS || list.peekFirst().time>now)) list.removeFirst();
+            if (list.isEmpty() || now-list.peekLast().time>MAX_GAP_MS) {
                 list.clear();
-                continue;
             }
-            int recent=0;
-            for (Sample item:list) if(now-item.time<=WINDOW_MS) recent++;
-            if (recent<3 && list.size()>recent) out.windowMs=2*WINDOW_MS;
         }
-        // Khoảng cách RSSI được chặn trong dải vật lý: sàn 0.15 m chống nhiễu
-        // trường gần (RSSI không đơn điệu khi < 0.5 m) và trần 1.25 × đường chéo
-        // bản đồ chống bùng nổ trường xa (nhiễu dB nhân theo cấp số nhân).
+        int[] tiers={WINDOW_MS,MAX_GAP_MS,MAX_WINDOW_MS};
+        out.windowMs=WINDOW_MS;
+        for (int tier:tiers) {
+            boolean allHaveThree=true;
+            for (ArrayDeque<Sample> list:samples) {
+                int c=0;
+                for (Sample item:list) if (now-item.time<=tier) c++;
+                if (c<3) { allHaveThree=false;break; }
+            }
+            if (allHaveThree) { out.windowMs=tier;break; }
+        }
+        // Trần 1.25 × đường chéo bản đồ chống bùng nổ trường xa; sàn 0.00 m khi áp sát anten.
         double cap=1.25*Math.hypot(room?ROOM[1][0]:KIT[1][0],room?ROOM[2][1]:KIT[2][1]);
         double maxIqr=0;
         for (int i=0;i<3;i++) {
             ArrayDeque<Sample> list=samples.get(i);
-            while (!list.isEmpty() && (now-list.peekFirst().time>2L*WINDOW_MS || list.peekFirst().time>now)) list.removeFirst();
             int count=0;
             for (Sample item:list) if(now-item.time<=out.windowMs) count++;
             double[] values=new double[count];int j=0;
@@ -166,61 +209,56 @@ public final class FingerprintEngine {
             out.counts[i]=values.length;
             if (values.length>0) {
                 out.rssi[i]=values.length%2==1 ? values[values.length/2] : (values[values.length/2-1]+values[values.length/2])/2;
-                double raw=room ? Math.pow(10,(power[i]-out.rssi[i])/25.0) : Math.pow(10,(ONE_METRE[i]-out.rssi[i])/(10*PATH_LOSS[i]));
-                out.distance[i]=Math.max(0.15,Math.min(cap,raw));
+                out.distance[i]=rssiToDistance(out.rssi[i],power[i],cap);
                 maxIqr=Math.max(maxIqr,values[(3*values.length)/4]-values[values.length/4]);
             }
             out.sensorAgeMs[i]=latest[i]==null ? Long.MAX_VALUE : now-lastMs[i];
-            if (latest[i]!=null && out.sensorAgeMs[i]>=0 && out.sensorAgeMs[i]<=WINDOW_MS) out.frames[i]=latest[i];
+            if (latest[i]!=null && out.sensorAgeMs[i]>=0 && out.sensorAgeMs[i]<=MAX_GAP_MS) out.frames[i]=latest[i];
             if (values.length<3) ready=false;
         }
         if (!ready) { clearPosition();return out; }
-        if (!updatePosition && (positionAt<0 || now<positionAt || now-positionAt>2L*WINDOW_MS)) {
-            clearPosition();out.reason="Chờ lần cập nhật vị trí (5 giây)";return out;
+        if (!updatePosition && (positionAt<0 || now<positionAt || now-positionAt>2L*MAX_GAP_MS)) {
+            clearPosition();out.reason="Chờ lần cập nhật vị trí (1 giây)";return out;
         }
         // UI reads and uploads may request the same snapshot many times. Apply the EMA
-        // at most once per five seconds, never once per render/callback. Reacquisition
+        // at most once per POSITION_UPDATE_MS (1s), never once per render/callback. Reacquisition
         // starts at the fresh estimate instead of dragging along a stale position.
         long elapsed=positionAt<0 ? 0 : now-positionAt;
         if (updatePosition) {
-            // Phòng: trilateration đóng kín từ khoảng cách đo + baseline tự tính
-            // (thay tìm kiếm lưới toàn cục hay lật điểm giữa các vùng).
-            // Bàn: giữ WKNN fingerprint đã hiệu chuẩn.
-            double[] point=room ? locateByDistances(out.distance,true) : locate(out.rssi);
+            // Dùng chung định vị khoảng cách có trọng số ưu tiên mốc gần cho cả Bàn 3 × 1 m
+            // và Phòng 4 × 4 m (loại bỏ bảng P1–P4 bị đảo Kit 1 ↔ Kit 3 và bẫy hộp 0.5–2.5 m).
+            double[] point=locateByDistances(out.distance,room);
             double resid=room ? distanceResidual(point,out.distance,true) : 0;
-            if (positionAt<0 || elapsed<0 || elapsed>2L*WINDOW_MS) {
+            if (positionAt<0 || elapsed<0 || elapsed>2L*MAX_GAP_MS) {
                 positionX=lastRawX=point[0];positionY=lastRawY=point[1];positionAt=now;
                 lastRawDx=lastRawDy=0;rejectedStreak=0;sameDirStreak=0;
             } else if (elapsed>=POSITION_UPDATE_MS) {
                 double dx=point[0]-positionX,dy=point[1]-positionY;
                 double shift=Math.hypot(dx,dy);
                 double mean=(out.distance[0]+out.distance[1]+out.distance[2])/3;
-                if (room && shift>1.0 && resid>Math.max(1.5,0.5*mean) && rejectedStreak<3) {
-                    // Cửa sổ đo không nhất quán hình học (ba đường tròn không giao
-                    // nhau) và lệch xa vị trí hiện tại: giữ nguyên vị trí, không nhảy.
-                    // Sau 3 lần từ chối liên tiếp thì chấp nhận lại để môi trường radio
-                    // thay đổi thật sự vẫn kéo được chấm đi.
+                double minDist=Math.min(out.distance[0],Math.min(out.distance[1],out.distance[2]));
+                if (room && minDist>0.35 && shift>1.0 && resid>Math.max(1.5,0.5*mean) && rejectedStreak<2) {
+                    // Ba khoảng cách đều ở xa và không thể giao nhau trên bản đồ 4 × 4 m:
+                    // bỏ qua tối đa 2 nhịp để chống nhảy điểm giả, không chặn khi áp sát kit.
                     rejectedStreak++;positionAt=now;
                 } else {
                     rejectedStreak=0;
-                    // Cửa sổ RSSI càng trải rộng (IQR lớn) thì median càng kém tin;
-                    // confidence giảm alpha để nhiễu fading chậm không kéo chấm đi.
-                    // Boost chỉ khi cửa sổ đủ tin cậy (IQR nhỏ, conf>0.55) VÀ có dấu
-                    // hiệu di chuyển thật: hai raw liên tiếp xác nhận cùng chỗ, hoặc
-                    // cùng hướng lặp lại từ 2 bước. Dữ liệu thật đứng yên (IQR 4–13 dB
-                    // -> conf<=0.5) không bao giờ được boost: mỗi bước tối đa 8 cm.
-                    double conf=1.0/(1.0+Math.pow(maxIqr/4.0,2));
-                    double alpha=Math.min(0.35,0.35*conf+0.08);
-                    if (shift>.35) {
-                        boolean confirmed=Math.hypot(point[0]-lastRawX,point[1]-lastRawY)<.25;
+                    double conf=1.0/(1.0+Math.pow(maxIqr/5.0,2));
+                    double alpha=0.35*conf+0.05;
+                    boolean confirmed=Math.hypot(point[0]-lastRawX,point[1]-lastRawY)<.35;
+                    if (minDist<=0.05 && confirmed) {
+                        alpha=shift<=0.50 ? 1.0 : Math.max(alpha,0.85);
+                    } else if (shift>.35) {
                         boolean sameDir=(point[0]-lastRawX)*lastRawDx+(point[1]-lastRawY)*lastRawDy>0;
                         sameDirStreak=sameDir?sameDirStreak+1:0;
-                        boolean trusted=conf>.55;
-                        if (trusted && (confirmed || sameDirStreak>=2)) alpha=Math.max(alpha,shift>.7?.5:.3);
-                        else alpha=Math.min(alpha,.08/shift);
+                        if (confirmed && minDist<=0.15) alpha=Math.max(alpha,0.75);
+                        else if (confirmed && conf>0.35) alpha=Math.max(alpha,0.60);
+                        else if (sameDirStreak>=1 && conf>0.40) alpha=Math.max(alpha,0.50);
+                        else alpha=Math.min(alpha,.25/shift);
                     } else {
                         sameDirStreak=0;
-                        if (shift<.15) alpha*=.6;
+                        if (minDist<=0.15 && confirmed) alpha=Math.max(alpha,0.65);
+                        else if (shift<.15) alpha*=.5;
                     }
                     positionX+=alpha*dx;positionY+=alpha*dy;positionAt=now;
                     lastRawDx=point[0]-lastRawX;lastRawDy=point[1]-lastRawY;

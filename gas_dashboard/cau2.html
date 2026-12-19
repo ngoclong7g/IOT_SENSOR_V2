@@ -53,7 +53,7 @@
   <div class="toolbar">
     <label for="scannerId">Bộ quét</label><input id="scannerId" maxlength="80" placeholder="Tự chọn bản ghi mới nhất" autocomplete="off">
     <button id="applyScanner" type="button">Áp dụng</button>
-    <select id="refreshPeriod" aria-label="Chu kỳ cập nhật Cloud"><option value="5000">Tự cập nhật: 5 giây</option><option value="10000">10 giây</option><option value="0">Tắt tự cập nhật</option></select>
+    <select id="refreshPeriod" aria-label="Chu kỳ cập nhật Cloud"><option value="2000" selected>Tự cập nhật: 2 giây</option><option value="5000">5 giây</option><option value="10000">10 giây</option><option value="0">Tắt tự cập nhật</option></select>
     <button id="refresh" type="button" class="primary">Làm mới</button>
     <span id="cloudState" class="badge" role="status">Đang đọc Cloud…</span>
   </div>
@@ -65,13 +65,13 @@
   </section>
   <div class="layout">
     <section class="panel">
-      <div class="heading"><h2>Vị trí ước lượng của bộ quét</h2><label><input id="showReferences" type="checkbox" checked style="width:auto"> Điểm tham chiếu</label></div>
+      <div class="heading"><h2>Vị trí ước lượng của bộ quét</h2><label><input id="showReferences" type="checkbox" style="width:auto"> Điểm tham chiếu</label></div>
       <svg id="floorMap" viewBox="0 0 880 400" role="img" aria-labelledby="mapTitle mapDescription">
         <title id="mapTitle">Bản đồ bàn 3 × 1 mét</title><desc id="mapDescription">Kit 1 ở (0;0), Kit 2 ở (3;0), Kit 3 ở (0;1). Chấm xanh là vị trí ước lượng của bộ quét khi có đủ RSSI mới.</desc>
         <g id="deskLayer"><rect x="70" y="90" width="720" height="240" rx="3" fill="#0c1627" stroke="#66809e"/>
         <line x1="430" y1="90" x2="430" y2="330" stroke="#43516d" stroke-dasharray="5 5"/>
         <text x="220" y="115">Nửa trái bàn</text><text x="580" y="115">Nửa phải bàn</text>
-        <g id="referenceGroup">
+        <g id="referenceGroup" style="display:none">
           <rect x="190" y="150" width="480" height="120" fill="#38bdf8" fill-opacity=".05" stroke="#3d677e" stroke-dasharray="5 5"/>
           <g fill="#7894b6"><circle cx="190" cy="270" r="4"/><circle cx="670" cy="270" r="4"/><circle cx="190" cy="150" r="4"/><circle cx="670" cy="150" r="4"/></g>
           <text x="200" y="290">P1</text><text x="680" y="290">P2</text><text x="200" y="145">P3</text><text x="680" y="145">P4</text>
@@ -107,13 +107,13 @@
       </tbody></table>
       <div id="frameTime" class="history">Chưa có khung RSSI</div>
       <p id="positionMethod" class="muted">Chờ tọa độ từ điện thoại</p>
-      <small id="mapHelp">Bốn điểm P1–P4 là dữ liệu tham chiếu đã đo. Tọa độ hiện được nội suy trong vùng x=0,5–2,5 m; y=0,25–0,75 m. Chưa có kiểm chứng sai số cho toàn bàn.</small>
+      <small id="mapHelp">Định vị toàn mặt bàn 3 × 1 m từ khoảng cách RSSI ba kit (0–3 m × 0–1 m). Đưa điện thoại sát kit sẽ tiến về 0,00 m.</small>
     </section>
   </div>
   <details class="panel details">
     <summary>Hiểu dữ liệu đang hiển thị</summary>
-    <p>App Android quét ba kit, tính tọa độ theo bản đồ đã chọn rồi gửi qua GAS để lưu Supabase. Bản 1.1 dùng trọng số của cả bốn điểm và làm mượt tọa độ mỗi 5 giây; vị trí có độ trễ khi di chuyển. Trang này hiển thị tọa độ do Android tính. Dữ liệu cảm biến có thể đến từ Android hoặc PC Monitor; trình duyệt GAS không tự quét Bluetooth.</p>
-    <p>RSSI mỗi kit là trung vị trong cùng cửa sổ đo của cùng một bộ quét (5 giây, mở rộng tới 10 giây khi mẫu thưa), tối thiểu 3 mẫu/kit. Bỏ trống ô bộ quét để xem khung mới nhất; nhập mã để theo dõi riêng một điện thoại.</p>
+    <p>App Android quét ba kit, tính tọa độ toàn bản đồ theo khoảng cách RSSI ưu tiên mốc gần rồi gửi qua GAS để lưu Supabase (cập nhật mỗi 1 giây trên máy, gửi Cloud mỗi 2 giây). Trang này hiển thị tọa độ do Android tính. Dữ liệu cảm biến có thể đến từ Android hoặc PC Monitor; trình duyệt GAS không tự quét Bluetooth.</p>
+    <p>RSSI mỗi kit là trung vị trong cùng cửa sổ đo của cùng một bộ quét (2 giây, mở rộng tới 5–10 giây khi mẫu thưa), tối thiểu 3 mẫu/kit. Bỏ trống ô bộ quét để xem khung mới nhất; nhập mã để theo dõi riêng một điện thoại.</p>
     <p>LM393 hiển thị độ ẩm tương đối: đất khô raw=3102, đất ướt raw=2250, chặn trong 0–100%. Mốc 2250 là giá trị khởi đầu từ khoảng đo 2100–2400, cần kiểm tra lại khi thay đất/đầu dò. DO là mức điện thô, chưa gán nhãn ướt/khô.</p>
     <p>ONLINE ≤15 giây; DELAY ≤60 giây; OFFLINE >60 giây, tính theo thời gian đo. Giá trị cảm biến cũ vẫn được giữ để tham khảo, kèm thời gian bản ghi. Nhiệt độ môi trường CJ thuộc MAX31855K; cảm biến thứ ba là LM393.</p>
   </details>
@@ -163,7 +163,7 @@
     text('layoutName',room?'Phòng 4 × 4 m':'Bàn 3 × 1 m');
     text('mapTitle',room?'Phòng 4 × 4 m':'Bàn 3 × 1 m');
     text('mapDescription',room?'Kit 1 dưới trái, Kit 2 dưới phải, Kit 3 trên trái.':'Bàn với bốn điểm tham chiếu.');
-    text('mapHelp',room?'Khoảng cách theo vị trí ước lượng trên mặt bằng. Hiệu chuẩn từng kit ở 1 m trong ứng dụng.':'Nội suy P1–P4 trong vùng x=0,5–2,5 m và y=0,25–0,75 m.');
+    text('mapHelp',room?'Khoảng cách theo vị trí ước lượng trên mặt bằng 4 × 4 m. Hiệu chuẩn từng kit ở 1 m trong ứng dụng.':'Định vị toàn mặt bàn 3 × 1 m từ khoảng cách RSSI ba kit (0–3 m × 0–1 m). Hiệu chuẩn từng kit ở 1 m trong ứng dụng.');
     if (anchors.length===3) {
       var pairs = [[0,1],[0,2],[1,2]].map(function(pair) {
         var a=anchors[pair[0]], b=anchors[pair[1]];

@@ -33,7 +33,7 @@ public final class CloudUploader {
     public CloudUploader(Context context) {
         disk=new AtomicFile(new File(context.getFilesDir(),"mobile_upload_queue.json"));
         prefs=context.getSharedPreferences("mobile",Context.MODE_PRIVATE);
-        worker.scheduleWithFixedDelay(this::flush,1,5,TimeUnit.SECONDS);
+        worker.scheduleWithFixedDelay(this::flush,1,2,TimeUnit.SECONDS);
     }
     private JSONArray load() throws Exception {
         try (InputStream in=disk.openRead()) { return new JSONArray(read(in,4*1024*1024)); }

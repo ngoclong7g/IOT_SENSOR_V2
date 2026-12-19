@@ -38,6 +38,7 @@ import java.util.Locale;
 import java.util.UUID;
 
 public final class MainActivity extends Activity {
+    private static final long UPLOAD_PERIOD_MS=2000;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final FingerprintEngine engine=new FingerprintEngine();
     private final TextView[] cards=new TextView[3];
@@ -86,7 +87,7 @@ public final class MainActivity extends Activity {
         anchors=room?FingerprintEngine.ROOM:FingerprintEngine.KIT;
         for(int i=0;i<3;i++) power[i]=prefs.getFloat("power"+i,-59);
         engine.configure(room,power);
-        label(room?"v1.2 · Phòng 4 × 4 m":"v1.2 · Bàn 3 × 1 m",14,content);
+        label(room?"v1.3 · Phòng 4 × 4 m":"v1.3 · Bàn 3 × 1 m",14,content);
         button(room?"Chuyển sang bàn 3 × 1 m":"Chuyển sang phòng 4 × 4 m",content,v->{
             stopScan("Đổi bản đồ",true);
             prefs.edit().putBoolean("room",!room).apply();recreate();
@@ -100,28 +101,26 @@ public final class MainActivity extends Activity {
         map=new MapView();content.addView(map,new LinearLayout.LayoutParams(-1,dp(room?355:205)));
         label(String.format(Locale.US,"Khoảng cách giữa các kit (m) · 1–2 %.2f · 1–3 %.2f · 2–3 %.2f",
             FingerprintEngine.baselines(room)[0],FingerprintEngine.baselines(room)[1],FingerprintEngine.baselines(room)[2]),13,content);
-        if(room) label("Khoảng cách trên mặt bằng · Gốc tọa độ ở dưới trái",13,content);
-        else label("4 điểm P1–P4 · Lọc vị trí mỗi 5 giây · Khoảng cách RSSI là ước lượng",12,content);
+        label(room?"Cập nhật vị trí mỗi 1 giây · Gửi GAS mỗi 2 giây · Gốc (0;0) ở dưới trái"
+            :"Toàn mặt bàn 3 × 1 m · Cập nhật vị trí mỗi 1 giây · Gửi GAS mỗi 2 giây",12,content);
         for(int i=0;i<3;i++) {
             cards[i]=label("",16,content);cards[i].setPadding(dp(12),dp(10),dp(12),dp(10));
             GradientDrawable background=new GradientDrawable();background.setColor(Color.rgb(18,28,47));background.setCornerRadius(dp(10));background.setStroke(dp(1),Color.rgb(43,60,86));
             cards[i].setBackground(background);
             LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)cards[i].getLayoutParams();lp.bottomMargin=dp(10);cards[i].setLayoutParams(lp);
         }
-        if(room) {
-            label("Hiệu chuẩn từng kit · Đứng cách anten 1 m, ngang độ cao, quét 10 giây rồi bấm kit tương ứng. Mặc định −59 dBm chỉ là giá trị tạm.",13,content);
-            for(int i=0;i<3;i++) {
-                final int id=i;
-                button("Kit "+(i+1)+" · 1 m · "+power[i]+" dBm",content,v->{
-                    FingerprintEngine.Snapshot s=engine.current(SystemClock.elapsedRealtime());
-                    if(!scanning || s.counts[id]<3) {message="Cần ít nhất 3 mẫu của kit này";render();return;}
-                    power[id]=s.rssi[id];
-                    prefs.edit().putFloat("power"+id,(float)power[id]).apply();
-                    ((Button)v).setText(getString(R.string.power_label,id+1,power[id]));
-                    engine.configure(true,power);
-                    message="Đã lưu mốc 1 m cho Kit "+(id+1);render();
-                });
-            }
+        label("Hiệu chuẩn từng kit (tuỳ chọn) · Đứng cách anten 1 m, ngang độ cao, quét 5 giây rồi bấm kit tương ứng. Mặc định −59 dBm.",13,content);
+        for(int i=0;i<3;i++) {
+            final int id=i;
+            button(getString(R.string.power_label,i+1,power[i]),content,v->{
+                FingerprintEngine.Snapshot s=engine.current(SystemClock.elapsedRealtime());
+                if(!scanning || s.counts[id]<3) {message="Cần ít nhất 3 mẫu của kit này";render();return;}
+                power[id]=s.rssi[id];
+                prefs.edit().putFloat("power"+id,(float)power[id]).apply();
+                ((Button)v).setText(getString(R.string.power_label,id+1,power[id]));
+                engine.configure(room,power);
+                message="Đã lưu mốc 1 m cho Kit "+(id+1);render();
+            });
         }
         cloudStatus=label("",13,content);
         button("Cấu hình gửi GAS",content,v->settings.setVisibility(settings.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
@@ -144,8 +143,8 @@ public final class MainActivity extends Activity {
             } catch(Exception e) { message=e.getMessage();render(); }
         });
         settings.setVisibility(prefs.getString("gas_url","").isEmpty()?View.VISIBLE:View.GONE);
-        label("Giữ ứng dụng mở khi quét. Dữ liệu được gửi khoảng 5 giây/lần; mất mạng sẽ lưu để gửi bù.\n"
-            +"Vị trí được làm mượt nên có độ trễ khi di chuyển. Độ ẩm là mức tương đối với raw khô=3102, ướt=2250. Vị trí là ước lượng, cần kiểm chứng tại chỗ.",12,content);
+        label("Giữ ứng dụng mở khi quét. Vị trí cập nhật mỗi 1 giây, gửi GAS khoảng 2 giây/lần; mất mạng sẽ lưu để gửi bù.\n"
+            +"Độ ẩm là mức tương đối với raw khô=3102, ướt=2250. Đưa điện thoại sát kit sẽ tiến về 0.00 m.",12,content);
         handler.post(tick);render();
     }
     private String[] permissions() {
@@ -160,7 +159,7 @@ public final class MainActivity extends Activity {
             BluetoothManager manager=(BluetoothManager)getSystemService(BLUETOOTH_SERVICE);BluetoothAdapter adapter=manager==null?null:manager.getAdapter();
             if(adapter==null || !adapter.isEnabled()) { message="Hãy bật Bluetooth rồi quét lại";render();return; }
             scanner=adapter.getBluetoothLeScanner();if(scanner==null) throw new IllegalStateException("Không lấy được BLE scanner");
-            engine.reset();received=0;scanning=true;scanStarted=SystemClock.elapsedRealtime();softwareFilter=false;nextUpload=scanStarted+5000;
+            engine.reset();received=0;scanning=true;scanStarted=SystemClock.elapsedRealtime();softwareFilter=false;nextUpload=scanStarted+UPLOAD_PERIOD_MS;
             ScanFilter filter=new ScanFilter.Builder().setManufacturerData(0x02ff,new byte[]{3},new byte[]{(byte)255}).build();
             scanner.startScan(Collections.singletonList(filter),new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).setReportDelay(0).build(),callback);
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -191,24 +190,26 @@ public final class MainActivity extends Activity {
     private final Runnable tick=new Runnable() {
         @Override public void run() {
             long now=SystemClock.elapsedRealtime();
-            if(scanning && now>=nextUpload) {
+            if(scanning) {
                 FingerprintEngine.Snapshot s=engine.snapshot(now);
-                queue(s);nextUpload=now+5000;
-                if(!softwareFilter && now-scanStarted>=15000) {
-                    for(long age:s.sensorAgeMs) if(age>=15000) {
-                        // Retry once without controller filtering. receive() still requires
-                        // company 0x02FF and a valid v3 frame. Keep the other kits' history.
-                        softwareFilter=true;
-                        try {
-                            scanner.stopScan(callback);
-                            scanner.startScan(Collections.emptyList(),new ScanSettings.Builder()
-                                .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),callback);
-                            message="Quét lại BLE · kiểm tra nguồn kit nếu vẫn thiếu";
-                        } catch(SecurityException revoked) {stopScan("Cần cấp lại quyền Bluetooth",true);}
-                        catch(RuntimeException failure) {stopScan("Bật Bluetooth và quét lại",true);}
-                        break;
-                    }
-                } else if(softwareFilter && s.available) message="Đã nhận đủ ba kit";
+                if(now>=nextUpload) {
+                    queue(s);nextUpload=now+UPLOAD_PERIOD_MS;
+                    if(!softwareFilter && now-scanStarted>=15000) {
+                        for(long age:s.sensorAgeMs) if(age>=15000) {
+                            // Retry once without controller filtering. receive() still requires
+                            // company 0x02FF and a valid v3 frame. Keep the other kits' history.
+                            softwareFilter=true;
+                            try {
+                                scanner.stopScan(callback);
+                                scanner.startScan(Collections.emptyList(),new ScanSettings.Builder()
+                                    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),callback);
+                                message="Quét lại BLE · kiểm tra nguồn kit nếu vẫn thiếu";
+                            } catch(SecurityException revoked) {stopScan("Cần cấp lại quyền Bluetooth",true);}
+                            catch(RuntimeException failure) {stopScan("Bật Bluetooth và quét lại",true);}
+                            break;
+                        }
+                    } else if(softwareFilter && s.available) message="Đã nhận đủ ba kit";
+                }
             }
             render();handler.postDelayed(this,1000);
         }
@@ -276,7 +277,6 @@ public final class MainActivity extends Activity {
             p.setColor(Color.rgb(110,135,160));p.setStrokeWidth(dp(1));p.setStyle(Paint.Style.STROKE);c.drawRect(pad,top,pad+w*scale,bottom,p);
             p.setPathEffect(dashes);c.drawLine(pad+w*.5f*scale,top,pad+w*.5f*scale,bottom,p);p.setPathEffect(null);
             p.setStyle(Paint.Style.FILL);p.setTextSize(dp(11));
-            if(!room) for(int i=0;i<4;i++) { float x=pad+(float)FingerprintEngine.REFERENCES[i][0]*scale,y=bottom-(float)FingerprintEngine.REFERENCES[i][1]*scale;c.drawCircle(x,y,dp(3),p);c.drawText("P"+(i+1),x+dp(4),y-dp(4),p); }
             for(int i=0;i<3;i++) {
                 p.setColor(snapshot!=null && snapshot.frames[i]!=null?Color.rgb(52,211,153):Color.GRAY);
                 float x=pad+points[i][0]*scale,y=bottom-points[i][1]*scale;c.drawCircle(x,y,dp(5),p);
@@ -303,6 +303,10 @@ public final class MainActivity extends Activity {
                     p.setTextAlign(Paint.Align.CENTER);
                     c.drawText(String.format(Locale.US,"≈ %.2f m",snapshot.range(id)),mx,my-dp(8),p);
                     p.setTextAlign(Paint.Align.LEFT);
+                } else {
+                    p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2));p.setColor(Color.rgb(255,200,85));
+                    c.drawCircle(x,y,dp(11),p);
+                    p.setStyle(Paint.Style.FILL);
                 }
                 p.setColor(Color.rgb(56,189,248));c.drawCircle(x,y,dp(7),p);
             }

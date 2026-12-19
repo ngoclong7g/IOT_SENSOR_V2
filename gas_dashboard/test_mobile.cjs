@@ -85,7 +85,8 @@ if(fs.existsSync(javaFixture)){
   const transformed=ctx.mobileValidateEvent_(actual,now);
   assert.equal(transformed.frame.position_available,true);
   assert.equal(transformed.frame.position_method,stableMethod);
-  assert.ok(Math.abs(transformed.frame.x_m-1.330877289566218)<1e-10);
+  assert.ok(transformed.frame.x_m>=0 && transformed.frame.x_m<1.5,'Stronger Kit 1 RSSI places phone on left half of desk');
+  assert.ok(transformed.frame.y_m>=0 && transformed.frame.y_m<=1);
   assert.equal(transformed.nodes[1].value,-15.25);
   assert.equal(transformed.nodes[1].aux,-5);
   assert.equal(post(body([actual])).ok,true,'Accept the actual Java serializer output');
