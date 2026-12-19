@@ -1,0 +1,30 @@
+﻿[
+    {
+        "node_id":  1,
+        "image":  "C:\\Users\\Long\\Documents\\Project_Antigravity\\Project\\IOT_Sensor-main\\IOT_Sensor-main\\firmware_images\\node1\\node1.s37",
+        "size_bytes":  589038,
+        "sha256":  "15209358650DDD758857DF4C7D9E4378E89AE86BDBA2D4C1DFFC4351F81B654A",
+        "warnings":  0
+    },
+    {
+        "node_id":  2,
+        "image":  "C:\\Users\\Long\\Documents\\Project_Antigravity\\Project\\IOT_Sensor-main\\IOT_Sensor-main\\firmware_images\\node2\\node2.s37",
+        "size_bytes":  589038,
+        "sha256":  "610427AB242F901D7CFD5F669EAD4852E6B6C410FD434E592B19AA2F2B849ED4",
+        "warnings":  0
+    },
+    {
+        "node_id":  3,
+        "image":  "C:\\Users\\Long\\Documents\\Project_Antigravity\\Project\\IOT_Sensor-main\\IOT_Sensor-main\\firmware_images\\node3\\node3.s37",
+        "size_bytes":  593340,
+        "sha256":  "4BB9A892CA203BD5D962F4480E77FCA6452C5D75259E7450CA04D115171A76DD",
+        "warnings":  0
+    },
+    {
+        "node_id":  0,
+        "image":  "C:\\Users\\Long\\Documents\\Project_Antigravity\\Project\\IOT_Sensor-main\\IOT_Sensor-main\\firmware_images\\node0\\node0.s37",
+        "size_bytes":  588326,
+        "sha256":  "FC4FF919CAE024562D235E39DD8CE99DB71E2C12F0E1F6E537C25398B41A0902",
+        "warnings":  0
+    }
+]

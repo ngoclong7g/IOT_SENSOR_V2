@@ -1,0 +1,86 @@
+# Silicon Labs Project Configuration Tools: slcp, v0, Component selection file.
+project_name: do_an_ck
+label: do_an_ck
+description: |
+  IoT 2026 EFR32MG21 Firmware (BH1750 I2C, MAX31855K SPI, LM393 IADC, Memory LCD, UART, BLE ADV).
+category: Bluetooth Examples
+filter:
+- name: Device Type
+  value: [SoC]
+- name: Project Difficulty
+  value: [Beginner]
+- name: Wireless Technology
+  value: [Bluetooth]
+package: Bluetooth
+quality: production
+source:
+- {path: app.c}
+- {path: bh1750_driver.c}
+- {path: ble_custom_adv.c}
+- {path: i2c_driver.c}
+- {path: lcd_display.c}
+- {path: sensor2_driver.c}
+- {path: uart_protocol.c}
+tag: ['hardware:rf:band:2400']
+include:
+- path: .
+  file_list:
+  - {path: app.h}
+  - {path: bh1750_driver.h}
+  - {path: ble_custom_adv.h}
+  - {path: ble_node_payload.h}
+  - {path: i2c_driver.h}
+  - {path: lcd_display.h}
+  - {path: lm393_driver.h}
+  - {path: node_selection.h}
+  - {path: project_config.h}
+  - {path: sensor2_driver.h}
+  - {path: uart_protocol.h}
+sdk: {id: simplicity_sdk, version: 2025.6.3}
+toolchain_settings: []
+component:
+- {id: EFR32MG21A020F1024IM32}
+- {id: app_assert}
+- {id: app_os_helper}
+- {id: app_timer}
+- {id: bluetooth_feature_connection_role_central}
+- {id: bluetooth_feature_connection_role_peripheral}
+- {id: bluetooth_feature_gatt}
+- {id: bluetooth_feature_gatt_server}
+- {id: bluetooth_feature_legacy_advertiser}
+- {id: bluetooth_feature_legacy_scanner}
+- {id: bluetooth_feature_sm}
+- {id: bluetooth_feature_system}
+- {id: bluetooth_stack}
+- {id: board_control}
+- {id: brd4001a}
+- {id: brd4180b}
+- {id: clock_manager}
+- {id: device_init}
+- {id: dmd_memlcd}
+- {id: emlib_iadc}
+- {id: emlib_usart}
+- {id: gatt_configuration}
+- {id: gatt_service_device_information_override}
+- {id: glib}
+- instance: [inst]
+  id: i2cspm
+- instance: [vcom]
+  id: iostream_usart
+- {id: memlcd_usart}
+- {id: mpu}
+- {id: rail_util_pti}
+- {id: sl_main}
+- {id: udelay}
+configuration:
+- {name: SL_STACK_SIZE, value: '4096'}
+- {name: SL_BOARD_ENABLE_VCOM, value: '1'}
+- {name: SL_BOARD_ENABLE_DISPLAY, value: '1'}
+- {name: SL_IOSTREAM_USART_VCOM_BAUDRATE, value: '115200'}
+- {name: SL_IOSTREAM_USART_VCOM_FLOW_CONTROL_TYPE, value: usartHwFlowControlNone}
+- {name: SL_IOSTREAM_USART_VCOM_RX_BUFFER_SIZE, value: '256'}
+- condition: [psa_crypto]
+  name: SL_PSA_KEY_USER_SLOT_COUNT
+  value: '0'
+ui_hints: {}
+
