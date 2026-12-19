@@ -42,6 +42,8 @@ public final class MainActivity extends Activity {
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final FingerprintEngine engine=new FingerprintEngine();
     private final TextView[] cards=new TextView[3];
+    private final Button[] powerButtons=new Button[3];
+    private Button pathLossButton;
     private TextView scanStatus,coordinates,cloudStatus,nearestLabel;
     private EditText gasUrl,uploadToken,scannerName;
     private LinearLayout settings;
@@ -51,6 +53,7 @@ public final class MainActivity extends Activity {
     private BluetoothLeScanner scanner;
     private boolean scanning,room;
     private final double[] power=new double[3];
+    private double pathLoss=FingerprintEngine.DEFAULT_PATH_LOSS;
     private float[][] anchors;
     private long nextUpload,scanStarted;
     private boolean softwareFilter;
@@ -85,9 +88,10 @@ public final class MainActivity extends Activity {
         label("IoT26 · Định vị BLE",25,content);
         room=prefs.getBoolean("room",true);
         anchors=room?FingerprintEngine.ROOM:FingerprintEngine.KIT;
-        for(int i=0;i<3;i++) power[i]=prefs.getFloat("power"+i,-59);
-        engine.configure(room,power);
-        label(room?"v1.3 · Phòng 4 × 4 m":"v1.3 · Bàn 3 × 1 m",14,content);
+        for(int i=0;i<3;i++) power[i]=prefs.getFloat("power"+i,(float)FingerprintEngine.DEFAULT_POWER_1M);
+        pathLoss=prefs.getFloat("path_loss",(float)FingerprintEngine.DEFAULT_PATH_LOSS);
+        engine.configure(room,power,pathLoss);
+        label(room?"v1.4 · Phòng 4 × 4 m":"v1.4 · Bàn 3 × 1 m",14,content);
         button(room?"Chuyển sang bàn 3 × 1 m":"Chuyển sang phòng 4 × 4 m",content,v->{
             stopScan("Đổi bản đồ",true);
             prefs.edit().putBoolean("room",!room).apply();recreate();
@@ -109,19 +113,39 @@ public final class MainActivity extends Activity {
             cards[i].setBackground(background);
             LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)cards[i].getLayoutParams();lp.bottomMargin=dp(10);cards[i].setLayoutParams(lp);
         }
-        label("Hiệu chuẩn từng kit (tuỳ chọn) · Đứng cách anten 1 m, ngang độ cao, quét 5 giây rồi bấm kit tương ứng. Mặc định −59 dBm.",13,content);
+        label("Hiệu chuẩn từng kit (tuỳ chọn) · Đứng cách anten 1 m, quét 5 giây rồi bấm kit tương ứng. Để sửa góc thứ 4 theo phòng thật, đứng sát Kit 2 rồi bấm Hiệu chuẩn mốc xa.",13,content);
         for(int i=0;i<3;i++) {
             final int id=i;
-            button(getString(R.string.power_label,i+1,power[i]),content,v->{
+            powerButtons[i]=button(getString(R.string.power_label,i+1,power[i]),content,v->{
                 FingerprintEngine.Snapshot s=engine.current(SystemClock.elapsedRealtime());
                 if(!scanning || s.counts[id]<3) {message="Cần ít nhất 3 mẫu của kit này";render();return;}
                 power[id]=s.rssi[id];
                 prefs.edit().putFloat("power"+id,(float)power[id]).apply();
                 ((Button)v).setText(getString(R.string.power_label,id+1,power[id]));
-                engine.configure(room,power);
+                engine.configure(room,power,pathLoss);
                 message="Đã lưu mốc 1 m cho Kit "+(id+1);render();
             });
         }
+        pathLossButton=button(getString(R.string.path_loss_label,pathLoss),content,v->{
+            FingerprintEngine.Snapshot s=engine.current(SystemClock.elapsedRealtime());
+            if(!scanning || s.counts[0]<3) {message="Đứng sát Kit 2 và chờ ít nhất 3 mẫu của Kit 1";render();return;}
+            pathLoss=FingerprintEngine.estimatePathLossAtKit2(s.rssi[0],power[0],room);
+            prefs.edit().putFloat("path_loss",(float)pathLoss).apply();
+            pathLossButton.setText(getString(R.string.path_loss_label,pathLoss));
+            engine.configure(room,power,pathLoss);
+            message=String.format(Locale.US,"Đã lưu hệ số suy hao n = %.2f",pathLoss);render();
+        });
+        button("Đặt lại mặc định (−55 dBm, n = 2.0)",content,v->{
+            for(int i=0;i<3;i++) {
+                power[i]=FingerprintEngine.DEFAULT_POWER_1M;
+                powerButtons[i].setText(getString(R.string.power_label,i+1,power[i]));
+            }
+            pathLoss=FingerprintEngine.DEFAULT_PATH_LOSS;
+            pathLossButton.setText(getString(R.string.path_loss_label,pathLoss));
+            prefs.edit().remove("power0").remove("power1").remove("power2").remove("path_loss").apply();
+            engine.configure(room,power,pathLoss);
+            message="Đã đặt lại hiệu chuẩn mặc định";render();
+        });
         cloudStatus=label("",13,content);
         button("Cấu hình gửi GAS",content,v->settings.setVisibility(settings.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
         settings=new LinearLayout(this);settings.setOrientation(LinearLayout.VERTICAL);content.addView(settings);
@@ -238,11 +262,27 @@ public final class MainActivity extends Activity {
         if(scanStatus==null) return;
         FingerprintEngine.Snapshot s=engine.current(SystemClock.elapsedRealtime());
         scanStatus.setText(getString(R.string.scan_status,message,received));
-        coordinates.setText(s.available?String.format(Locale.US,"(%.2f; %.2f) m · %s",s.x,s.y,s.zone()):s.reason);
-        int near=s.nearest();
-        if (near>=0) nearestLabel.setText(String.format(Locale.US,"Gần nhất → Kit %d · cách điện thoại ≈ %.2f m",near+1,s.range(near)));
-        else {
+        if (s.outOfRange) {
+            coordinates.setTextColor(Color.rgb(251,113,133));
+            coordinates.setText("NGOÀI PHẠM VI 3 KIT");
+            nearestLabel.setTextColor(Color.rgb(251,191,36));
+            nearestLabel.setText(s.reason!=null?s.reason:"Đưa điện thoại trở lại vùng 3 kit");
+        } else if (s.available) {
+            coordinates.setTextColor(Color.rgb(56,189,248));
+            coordinates.setText(String.format(Locale.US,"(%.2f; %.2f) m · %s",s.x,s.y,s.zone()));
+            if (s.nearKit>=0) {
+                nearestLabel.setTextColor(Color.rgb(255,200,85));
+                nearestLabel.setText(String.format(Locale.US,"Gần nhất → Kit %d · cách điện thoại ≈ %.2f m",s.nearKit+1,s.range(s.nearKit)));
+            } else {
+                nearestLabel.setTextColor(Color.rgb(163,180,207));
+                nearestLabel.setText(String.format(Locale.US,"Trong phạm vi 3 kit · ở giữa bản đồ (mũi tên hiện khi ≤ %.2f m)",
+                        room?FingerprintEngine.ROOM_ARROW_ON_M:FingerprintEngine.DESK_ARROW_ON_M));
+            }
+        } else {
+            coordinates.setTextColor(Color.rgb(56,189,248));
+            coordinates.setText(s.reason);
             int rssiNear=s.nearestByDistance();
+            nearestLabel.setTextColor(Color.rgb(255,200,85));
             nearestLabel.setText(rssiNear<0?"":String.format(Locale.US,"Chưa đủ 3 kit → gần nhất theo RSSI: Kit %d · ≈ %.2f m",rssiNear+1,s.distance[rssiNear]));
         }
         String[] names={"I26_01 · BH1750","I26_02 · MAX31855K","I26_03 · LM393"};
@@ -273,9 +313,10 @@ public final class MainActivity extends Activity {
             float top=dp(35),scale=Math.min((getWidth()-2f*dp(25))/w,(getHeight()-dp(70))/h);
             float pad=(getWidth()-w*scale)/2;
             if(scale<=0) return;float bottom=top+h*scale;
+            boolean outRange=snapshot!=null && snapshot.outOfRange;
             p.setColor(Color.rgb(18,28,47));p.setStyle(Paint.Style.FILL);c.drawRect(pad,top,pad+w*scale,bottom,p);
-            p.setColor(Color.rgb(110,135,160));p.setStrokeWidth(dp(1));p.setStyle(Paint.Style.STROKE);c.drawRect(pad,top,pad+w*scale,bottom,p);
-            p.setPathEffect(dashes);c.drawLine(pad+w*.5f*scale,top,pad+w*.5f*scale,bottom,p);p.setPathEffect(null);
+            p.setColor(outRange?Color.rgb(251,113,133):Color.rgb(110,135,160));p.setStrokeWidth(dp(outRange?2:1));p.setStyle(Paint.Style.STROKE);c.drawRect(pad,top,pad+w*scale,bottom,p);
+            p.setPathEffect(dashes);p.setColor(Color.rgb(110,135,160));p.setStrokeWidth(dp(1));c.drawLine(pad+w*.5f*scale,top,pad+w*.5f*scale,bottom,p);p.setPathEffect(null);
             p.setStyle(Paint.Style.FILL);p.setTextSize(dp(11));
             for(int i=0;i<3;i++) {
                 p.setColor(snapshot!=null && snapshot.frames[i]!=null?Color.rgb(52,211,153):Color.GRAY);
@@ -283,30 +324,35 @@ public final class MainActivity extends Activity {
                 p.setTextAlign(i==1?Paint.Align.RIGHT:Paint.Align.LEFT);c.drawText("Kit "+(i+1),x,y+(i==2?-dp(10):dp(20)),p);
             }
             p.setTextAlign(Paint.Align.LEFT);
-            if(snapshot!=null && snapshot.available) {
-                int id=snapshot.nearest();
+            if(outRange) {
+                p.setColor(Color.rgb(251,113,133));p.setTextSize(dp(15));p.setTextAlign(Paint.Align.CENTER);
+                c.drawText("NGOÀI PHẠM VI 3 KIT",pad+w*.5f*scale,top+h*.5f*scale+dp(5),p);
+                p.setTextAlign(Paint.Align.LEFT);
+            } else if(snapshot!=null && snapshot.available) {
                 float x=pad+(float)snapshot.x*scale,y=bottom-(float)snapshot.y*scale;
-                float dx=pad+points[id][0]*scale-x,dy=bottom-points[id][1]*scale-y;
-                float end=(float)Math.hypot(dx,dy)-dp(7);
-                if(end>dp(12)) {
-                    c.save();
-                    c.translate(x,y);
-                    c.rotate((float)Math.toDegrees(Math.atan2(dy,dx)));
-                    p.setStrokeWidth(dp(2));p.setColor(Color.rgb(255,200,85));
-                    c.drawLine(0,0,end,0,p);
-                    c.drawLine(end,0,end-dp(7),dp(4),p);
-                    c.drawLine(end,0,end-dp(7),-dp(4),p);
-                    c.restore();
-                    // Khoảng cách từ điện thoại tới board gần nhất, ghi ngay trên mũi tên.
-                    float mx=x+dx*.55f,my=y+dy*.55f;
-                    p.setColor(Color.rgb(255,224,148));p.setTextSize(dp(12));
-                    p.setTextAlign(Paint.Align.CENTER);
-                    c.drawText(String.format(Locale.US,"≈ %.2f m",snapshot.range(id)),mx,my-dp(8),p);
-                    p.setTextAlign(Paint.Align.LEFT);
-                } else {
-                    p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2));p.setColor(Color.rgb(255,200,85));
-                    c.drawCircle(x,y,dp(11),p);
-                    p.setStyle(Paint.Style.FILL);
+                int id=snapshot.nearKit;
+                if(id>=0) {
+                    float dx=pad+points[id][0]*scale-x,dy=bottom-points[id][1]*scale-y;
+                    float end=(float)Math.hypot(dx,dy)-dp(7);
+                    if(end>dp(12)) {
+                        c.save();
+                        c.translate(x,y);
+                        c.rotate((float)Math.toDegrees(Math.atan2(dy,dx)));
+                        p.setStrokeWidth(dp(2));p.setColor(Color.rgb(255,200,85));
+                        c.drawLine(0,0,end,0,p);
+                        c.drawLine(end,0,end-dp(7),dp(4),p);
+                        c.drawLine(end,0,end-dp(7),-dp(4),p);
+                        c.restore();
+                        float mx=x+dx*.55f,my=y+dy*.55f;
+                        p.setColor(Color.rgb(255,224,148));p.setTextSize(dp(12));
+                        p.setTextAlign(Paint.Align.CENTER);
+                        c.drawText(String.format(Locale.US,"≈ %.2f m",snapshot.range(id)),mx,my-dp(8),p);
+                        p.setTextAlign(Paint.Align.LEFT);
+                    } else {
+                        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(2));p.setColor(Color.rgb(255,200,85));
+                        c.drawCircle(x,y,dp(11),p);
+                        p.setStyle(Paint.Style.FILL);
+                    }
                 }
                 p.setColor(Color.rgb(56,189,248));c.drawCircle(x,y,dp(7),p);
             }

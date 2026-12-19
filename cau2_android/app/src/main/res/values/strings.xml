@@ -4,4 +4,5 @@
     <string name="sensor_card">%1$s\n%2$s\n%3$s</string>
     <string name="cloud_status">%1$s\nĐang chờ: %2$d · Bộ quét: %3$s</string>
     <string name="power_label">Kit %1$d · 1 m · %2$.1f dBm</string>
+    <string name="path_loss_label">Hiệu chuẩn mốc xa (đứng sát Kit 2) · n = %1$.2f</string>
 </resources>

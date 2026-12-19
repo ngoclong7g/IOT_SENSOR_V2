@@ -121,7 +121,7 @@
 <script>
 (function() {
   'use strict';
-  var payload = null, receivedAt = 0, busy = false, timer = null, scanner = '';
+  var payload = null, receivedAt = 0, busy = false, timer = null, scanner = '', arrowKit = -1;
   var $ = function(id) { return document.getElementById(id); };
   var finite = function(n) { return typeof n === 'number' && isFinite(n); };
   function text(id, value) { $(id).textContent = value; }
@@ -131,10 +131,15 @@
     return iso && isFinite(date.getTime()) ? date.toLocaleString('vi-VN', { timeZone:'Asia/Ho_Chi_Minh' }) : 'Không rõ thời gian';
   }
   function hidePosition(reason) {
+    arrowKit = -1;
     $('positionMarker').setAttribute('hidden', '');
     $('nearestArrow').setAttribute('hidden','');
-    text('nearestKit','');
-    text('coordinates', 'Chưa xác định'); text('zone', '—'); text('positionReason', reason);
+    var outRange = typeof reason === 'string' && reason.indexOf('Ngoài phạm vi') === 0;
+    $('coordinates').style.color = outRange ? 'var(--red)' : '';
+    text('nearestKit', outRange ? reason : '');
+    text('coordinates', outRange ? 'Ngoài phạm vi 3 kit' : 'Chưa xác định');
+    text('zone', outRange ? 'Ngoài biên bản đồ' : '—');
+    text('positionReason', reason);
   }
   function render() {
     if (!payload) return;
@@ -182,22 +187,35 @@
     if (!p.available) { hidePosition(p.reason || 'Chưa có dữ liệu định vị.'); return; }
     if (!finite(p.age_sec) || p.age_sec + elapsed > 15) { hidePosition('RSSI đã quá 15 giây; đang chờ mẫu mới từ bộ quét.'); return; }
     if (!finite(p.x_m) || !finite(p.y_m) || p.x_m < 0 || p.x_m > (room?4:3) || p.y_m < 0 || p.y_m > (room?4:1)) { hidePosition('Tọa độ Cloud không hợp lệ.'); return; }
+    $('coordinates').style.color = '';
     $('positionMarker').setAttribute('transform', 'translate(' + (70 + unit * p.x_m) + ',' + (origin - unit * p.y_m) + ')');
     $('positionMarker').removeAttribute('hidden');
     var arrow=$('nearestArrow');
     arrow.setAttribute('hidden','');
     text('nearestKit','');
     if (anchors.length===3) {
-      var closest=anchors.map(function(a) {
+      var list=anchors.map(function(a) {
         var dx=a.x_m-p.x_m, dy=a.y_m-p.y_m;
         return {id:a.node_id, dx:dx, dy:dy, d:Math.hypot(dx,dy)};
-      }).sort(function(a,b){return a.d-b.d || a.id-b.id;})[0];
-      text('nearestKit','Gần nhất → Kit '+closest.id+' · ≈ '+number(closest.d,2)+' m trên bản đồ');
-      if (closest.d>.08) {
-        var x=70+unit*p.x_m, y=origin-unit*p.y_m, scale=unit-13/closest.d;
-        arrow.setAttribute('x1',x);arrow.setAttribute('y1',y);
-        arrow.setAttribute('x2',x+scale*closest.dx);arrow.setAttribute('y2',y-scale*closest.dy);
-        arrow.removeAttribute('hidden');
+      }).sort(function(a,b){return a.d-b.d || a.id-b.id;});
+      var closest=list[0], onDist=room?1.5:0.8, offDist=room?1.65:0.9;
+      if (closest.d<=onDist) {
+        arrowKit=closest.id;
+      } else if (arrowKit>0) {
+        var active=list.filter(function(item){return item.id===arrowKit;})[0];
+        if (!active || active.d>offDist) arrowKit=-1;
+      }
+      var target=arrowKit>0 ? list.filter(function(item){return item.id===arrowKit;})[0] : null;
+      if (target) {
+        text('nearestKit','Gần nhất → Kit '+target.id+' · ≈ '+number(target.d,2)+' m trên bản đồ');
+        if (target.d>.08) {
+          var x=70+unit*p.x_m, y=origin-unit*p.y_m, scale=unit-13/target.d;
+          arrow.setAttribute('x1',x);arrow.setAttribute('y1',y);
+          arrow.setAttribute('x2',x+scale*target.dx);arrow.setAttribute('y2',y-scale*target.dy);
+          arrow.removeAttribute('hidden');
+        }
+      } else {
+        text('nearestKit','Trong phạm vi 3 kit · đang ở giữa bản đồ');
       }
     }
     text('coordinates', '(' + number(p.x_m, 2) + '; ' + number(p.y_m, 2) + ') m');
